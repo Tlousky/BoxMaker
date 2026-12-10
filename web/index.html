@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BoxMaker — Laser Cut Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand" aria-label="BoxMaker">
+          <svg class="brand-logo" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <path d="M14 2.5L24.5 8.5V19.5L14 25.5L3.5 19.5V8.5L14 2.5Z" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>
+            <path d="M3.5 8.5L14 14.5L24.5 8.5" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            <path d="M14 14.5V25.5" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M8.75 5.5L11.25 7M16.75 7L19.25 5.5M14 18.2V21.2" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <span class="brand-name">BoxMaker</span>
+        </div>
+
+        <div class="topbar-divider" aria-hidden="true"></div>
+
+        <div class="breadcrumb" id="topbar-breadcrumb">
+          <span class="breadcrumb-group" id="breadcrumb-group">Library</span>
+          <span class="breadcrumb-sep" aria-hidden="true">/</span>
+          <span class="breadcrumb-name" id="breadcrumb-name">Loading…</span>
+          <span class="breadcrumb-sheet mono" id="breadcrumb-sheet" hidden></span>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="segmented-control" role="tablist" aria-label="View mode" id="view-mode-control">
+          <button type="button" class="seg-btn" role="tab" data-view-mode="layout" aria-selected="false">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="2" y="2.5" width="12" height="11" rx="1.2" stroke="currentColor" stroke-width="1.3"/>
+              <path d="M2 7.5H14M7.5 2.5V13.5" stroke="currentColor" stroke-width="1.2"/>
+            </svg>
+            <span>Laser Layout</span>
+          </button>
+          <button type="button" class="seg-btn is-active" role="tab" data-view-mode="split" aria-selected="true">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="1.8" y="2.5" width="12.4" height="11" rx="1.2" stroke="currentColor" stroke-width="1.3"/>
+              <path d="M8 2.5V13.5" stroke="currentColor" stroke-width="1.3"/>
+            </svg>
+            <span>Split</span>
+          </button>
+          <button type="button" class="seg-btn" role="tab" data-view-mode="3d" aria-selected="false">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 2L13.5 5.2V10.8L8 14L2.5 10.8V5.2L8 2Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+              <path d="M2.5 5.2L8 8.4L13.5 5.2M8 8.4V14" stroke="currentColor" stroke-width="1.2"/>
+            </svg>
+            <span>3D Box</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button
+          type="button"
+          class="btn-export"
+          id="export-svg-btn"
+          disabled
+          title="Export laser-cut SVG (Ctrl+S / Cmd+S)"
+        >
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M3 10.5V12.5C3 13.05 3.45 13.5 4 13.5H12C12.55 13.5 13 13.05 13 12.5V10.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            <path d="M8 2.5V10M8 10L5 7M8 10L11 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Export SVG</span>
+          <kbd class="kbd-hint" aria-hidden="true">⌘S</kbd>
+        </button>
+      </div>
+    </header>
+
+    <div class="workbench">
+      <aside class="rail-left" aria-label="Box generator library">
+        <div class="rail-header">
+          <div class="rail-title-row">
+            <h2 class="rail-title">Generators</h2>
+            <span class="count-pill mono" id="generator-count">—</span>
+          </div>
+          <div class="search-box">
+            <svg class="search-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="7.2" cy="7.2" r="4.7" stroke="currentColor" stroke-width="1.4"/>
+              <path d="M10.8 10.8L13.8 13.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+            <input
+              type="search"
+              id="generator-search"
+              class="search-input"
+              placeholder="Search boxes, trays, hinges…"
+              autocomplete="off"
+              spellcheck="false"
+              aria-label="Search generators"
+            >
+            <kbd class="search-kbd" aria-hidden="true">/</kbd>
+          </div>
+          <div class="category-pills" id="category-pills" role="tablist" aria-label="Generator categories"></div>
+        </div>
+
+        <div class="generator-list" id="generator-list" role="listbox" aria-label="Available generators">
+          <div class="rail-status">Loading generator library…</div>
+        </div>
+      </aside>
+
+      <main class="stage" id="stage" data-view-mode="split">
+        <div class="stage-hud" id="stage-hud" aria-live="polite">
+          <div class="hud-chip">
+            <span class="hud-label">Sheet</span>
+            <span class="hud-value mono" id="hud-sheet">—</span>
+          </div>
+          <div class="hud-sep" aria-hidden="true"></div>
+          <div class="hud-chip">
+            <span class="hud-label">Paths</span>
+            <span class="hud-value mono" id="hud-paths">—</span>
+          </div>
+          <div class="hud-sep" aria-hidden="true"></div>
+          <div class="hud-chip">
+            <span class="hud-label">Render</span>
+            <span class="hud-value mono" id="hud-time">—</span>
+          </div>
+          <div class="hud-sep" id="hud-material-sep" hidden aria-hidden="true"></div>
+          <div class="hud-chip hud-chip-accent" id="hud-material-chip" hidden>
+            <span class="hud-value mono" id="hud-material"></span>
+          </div>
+          <div class="hud-spinner" id="hud-spinner" hidden aria-label="Generating layout"></div>
+        </div>
+
+        <div class="stage-error-banner" id="stage-error-banner" role="alert" hidden>
+          <div class="error-banner-icon" aria-hidden="true">!</div>
+          <div class="error-banner-body">
+            <strong class="error-banner-title">Geometry error</strong>
+            <p class="error-banner-msg" id="stage-error-message"></p>
+          </div>
+          <button type="button" class="error-banner-dismiss" id="stage-error-dismiss" aria-label="Dismiss error">&times;</button>
+        </div>
+
+        <div class="stage-panes" id="stage-panes">
+          <section class="pane pane-3d is-dark" id="pane-3d" aria-label="3D Box Preview">
+            <div class="pane-badge">
+              <span class="pane-dot pane-dot-amber" aria-hidden="true"></span>
+              <span>3D Design</span>
+              <span class="pane-meta mono" id="preview-3d-dims"></span>
+            </div>
+            <button type="button" class="btn-orbit-reset" id="orbit-reset-btn" title="Reset 3D camera angle">
+              <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M13 8A5 5 0 1 1 11.4 4.3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+                <path d="M11.8 2.2V4.8H9.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span>Reset Orbit</span>
+            </button>
+            <canvas class="canvas-3d" id="canvas-3d"></canvas>
+            <div class="pane-3d-hint" id="pane-3d-hint">Drag to orbit · Scroll to zoom</div>
+            <div class="pane-3d-empty" id="pane-3d-empty" hidden>
+              <div class="empty-card">
+                <svg class="empty-icon" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                  <path d="M16 4L27 10.3V21.7L16 28L5 21.7V10.3L16 4Z" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 3"/>
+                  <path d="M5 10.3L16 16.6L27 10.3M16 16.6V28" stroke="currentColor" stroke-width="1.3" stroke-dasharray="3 3"/>
+                </svg>
+                <h3>3D preview available for dimensional box generators</h3>
+                <p>This generator uses specialized profile parameters rather than standard X × Y × H box dimensions. Inspect the full laser-cut pattern in the 2D layout view.</p>
+                <button type="button" class="btn-secondary" id="switch-to-layout-btn">Focus 2D Laser Layout</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="pane pane-2d is-dark show-grid" id="pane-2d" aria-label="2D Laser Cut SVG Layout">
+            <div class="pane-badge">
+              <span class="pane-dot pane-dot-cyan" aria-hidden="true"></span>
+              <span>2D Laser Cut</span>
+            </div>
+            <div class="viewport-2d" id="viewport-2d" tabindex="0">
+              <div class="canvas-2d-stage" id="canvas-2d-stage">
+                <div class="svg-sheet" id="svg-sheet"></div>
+              </div>
+            </div>
+            <div class="pane-2d-empty" id="pane-2d-empty" hidden>
+              <p>Select a generator to preview its laser-cut layout.</p>
+            </div>
+          </section>
+        </div>
+
+        <div class="stage-toolbar" role="toolbar" aria-label="Viewport controls">
+          <div class="toolbar-group" data-toolbar-2d>
+            <button type="button" class="tool-btn" id="zoom-out-btn" title="Zoom out" aria-label="Zoom out">&minus;</button>
+            <button type="button" class="tool-btn tool-zoom-readout mono" id="zoom-100-btn" title="Reset zoom to 100%">100%</button>
+            <button type="button" class="tool-btn" id="zoom-in-btn" title="Zoom in" aria-label="Zoom in">+</button>
+            <button type="button" class="tool-btn tool-btn-text" id="zoom-fit-btn" title="Fit layout to view (0)">Fit</button>
+          </div>
+
+          <div class="toolbar-sep" data-toolbar-2d aria-hidden="true"></div>
+
+          <div class="toolbar-group" role="group" aria-label="Backdrop">
+            <button type="button" class="tool-btn tool-btn-text is-active" id="backdrop-dark-btn" data-backdrop="dark">Dark Blueprint</button>
+            <button type="button" class="tool-btn tool-btn-text" id="backdrop-light-btn" data-backdrop="light">Light Sheet</button>
+          </div>
+
+          <div class="toolbar-sep" data-toolbar-2d aria-hidden="true"></div>
+
+          <div class="toolbar-group" data-toolbar-2d role="group" aria-label="Display layers">
+            <button type="button" class="tool-btn tool-btn-text is-active" id="toggle-labels-btn" aria-pressed="true">Labels</button>
+            <button type="button" class="tool-btn tool-btn-text is-active" id="toggle-grid-btn" aria-pressed="true">Grid</button>
+          </div>
+        </div>
+      </main>
+
+      <aside class="inspector" aria-label="Box parameters">
+        <div class="inspector-header">
+          <div class="inspector-title-block">
+            <h2 class="inspector-title" id="inspector-title">Parameters</h2>
+            <p class="inspector-desc" id="inspector-desc">Select a generator to configure dimensions and joinery.</p>
+          </div>
+          <div class="inspector-actions">
+            <button type="button" class="btn-ghost" id="reset-defaults-btn" disabled title="Reset all parameters to generator defaults">Reset Defaults</button>
+            <button type="button" class="btn-ghost btn-ghost-accent" id="regenerate-btn" disabled title="Force regenerate SVG">Regenerate</button>
+          </div>
+        </div>
+
+        <div class="presets-bar" id="presets-bar" hidden>
+          <div class="presets-label">Material Presets</div>
+          <div class="presets-grid" id="presets-grid"></div>
+        </div>
+
+        <form class="inspector-form" id="inspector-form" novalidate>
+          <div class="inspector-loading">Loading parameters…</div>
+        </form>
+      </aside>
+    </div>
+  </div>
+
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
