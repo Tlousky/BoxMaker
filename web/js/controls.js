@@ -210,10 +210,27 @@ export function createControlsView({
         controlWrap.appendChild(createEl('span', 'field-unit', field.unit));
       }
       fieldControls.set(field.name, { kind: field.kind, input });
+    } else if (field.kind === 'textarea') {
+      const textarea = createEl('textarea', 'field-textarea mono');
+      textarea.id = inputId;
+      textarea.name = field.name;
+      textarea.rows = 6;
+      textarea.spellcheck = false;
+      textarea.dataset.fieldName = field.name;
+      textarea.dataset.fieldKind = 'textarea';
+      textarea.value = value === null || value === undefined ? '' : String(value);
+      textarea.addEventListener('input', () => {
+        onParamChange(field.name, textarea.value);
+      });
+      controlWrap.appendChild(textarea);
+      fieldControls.set(field.name, { kind: 'textarea', input: textarea });
     } else {
       const input = createEl('input', 'field-input');
       input.type = 'text';
       input.id = inputId;
+      input.name = field.name;
+      input.dataset.fieldName = field.name;
+      input.dataset.fieldKind = 'string';
       input.value = value === null || value === undefined ? '' : String(value);
       input.addEventListener('input', () => {
         onParamChange(field.name, input.value);

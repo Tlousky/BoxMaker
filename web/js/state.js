@@ -65,8 +65,17 @@ export function selectFilteredGenerators(state) {
 }
 
 function toFiniteNumber(value) {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') {
+    return null;
+  }
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
+}
+
+function toNonNegativeInt(value) {
+  const n = toFiniteNumber(value);
+  if (n === null || n <= 0) return 0;
+  return Math.floor(n);
 }
 
 export function extractBoxDimensions(state) {
@@ -77,6 +86,14 @@ export function extractBoxDimensions(state) {
   const thickness = toFiniteNumber(params.thickness);
   const burn = toFiniteNumber(params.burn);
   const outside = Boolean(params.outside);
+  const dividersX = toNonNegativeInt(params.dividers_x);
+  const dividersY = toNonNegativeInt(params.dividers_y);
+  const rawDividerRatio = toFiniteNumber(params.divider_height_ratio);
+  const dividerHeightRatio = rawDividerRatio === null
+    ? 1.0
+    : Math.min(1.0, Math.max(0.2, rawDividerRatio));
+  const addLid = 'add_lid' in params && Boolean(params.add_lid);
+  const lidType = typeof params.lid_type === 'string' ? params.lid_type.trim() : '';
 
   const hasValidDims =
     Boolean(schema && schema.has_dimensions) &&
@@ -93,6 +110,11 @@ export function extractBoxDimensions(state) {
     hasThickness: 'thickness' in params && thickness !== null,
     burn: burn !== null && burn >= 0 ? burn : null,
     outside,
+    dividersX,
+    dividersY,
+    dividerHeightRatio,
+    addLid,
+    lidType,
   };
 }
 

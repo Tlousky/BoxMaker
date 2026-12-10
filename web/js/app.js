@@ -15,6 +15,10 @@ import { createBox3DViewer, createLayoutViewer } from './viewer.js';
 const RENDER_DEBOUNCE_MS = 220;
 
 const dom = {
+  workbench: document.getElementById('workbench'),
+  resizerLeft: document.getElementById('resizer-left'),
+  resizerRight: document.getElementById('resizer-right'),
+
   breadcrumbGroup: document.getElementById('breadcrumb-group'),
   breadcrumbName: document.getElementById('breadcrumb-name'),
   breadcrumbSheet: document.getElementById('breadcrumb-sheet'),
@@ -589,6 +593,201 @@ window.addEventListener('keydown', (event) => {
   }
 });
 
+function initPanelResizers(workbenchEl, leftHandleEl, rightHandleEl) {
+  if (!workbenchEl || !leftHandleEl || !rightHandleEl) return;
+
+  const STORAGE_KEY = 'boxmaker.panelWidths';
+  const LEFT = { default: 270, min: 180, max: 480 };
+  const RIGHT = { default: 340, min: 250, max: 560 };
+  const RESIZER_TOTAL_PX = 12;
+  const MIN_CENTER_PX = 320;
+  const KEY_STEP_PX = 16;
+  const KEY_STEP_SHIFT_PX = 48;
+
+  function loadSavedWidths() {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      const left = Number(parsed?.left);
+      const right = Number(parsed?.right);
+      if (Number.isFinite(left) && Number.isFinite(right)) {
+        return { left, right };
+      }
+    } catch {
+    }
+    return null;
+  }
+
+  function saveWidths(left, right) {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ left, right }));
+    } catch {
+    }
+  }
+
+  function getBudget() {
+    const totalW = workbenchEl.getBoundingClientRect().width || window.innerWidth;
+    return Math.max(0, Math.floor(totalW - RESIZER_TOTAL_PX - MIN_CENTER_PX));
+  }
+
+  function clampWidths(nextLeft, nextRight, activeSide = null) {
+    const budget = getBudget();
+    let left = Math.round(Math.min(LEFT.max, Math.max(LEFT.min, nextLeft)));
+    let right = Math.round(Math.min(RIGHT.max, Math.max(RIGHT.min, nextRight)));
+
+    if (left + right > budget) {
+      if (activeSide === 'left') {
+        left = Math.max(LEFT.min, Math.min(left, budget - right));
+        if (left + right > budget) {
+          right = Math.max(RIGHT.min, budget - left);
+        }
+      } else if (activeSide === 'right') {
+        right = Math.max(RIGHT.min, Math.min(right, budget - left));
+        if (left + right > budget) {
+          left = Math.max(LEFT.min, budget - right);
+        }
+      } else {
+        const excess = left + right - budget;
+        const leftSlack = Math.max(0, left - LEFT.min);
+        const rightSlack = Math.max(0, right - RIGHT.min);
+        const totalSlack = leftSlack + rightSlack;
+        if (totalSlack > 0) {
+          const take = Math.min(excess, totalSlack);
+          const takeLeft = Math.round((take * leftSlack) / totalSlack);
+          left -= takeLeft;
+          right -= take - takeLeft;
+        }
+      }
+
+      if (left + right > budget && budget > 0) {
+        const scale = budget / (left + right);
+        left = Math.max(120, Math.floor(left * scale));
+        right = Math.max(160, Math.floor(budget - left));
+      }
+    }
+
+    return { left, right };
+  }
+
+  function applyWidths(widths) {
+    const budget = getBudget();
+    const effectiveLeftMax = Math.max(LEFT.min, Math.min(LEFT.max, budget - widths.right));
+    const effectiveRightMax = Math.max(RIGHT.min, Math.min(RIGHT.max, budget - widths.left));
+
+    workbenchEl.style.setProperty('--left-panel-width', `${widths.left}px`);
+    workbenchEl.style.setProperty('--right-panel-width', `${widths.right}px`);
+
+    leftHandleEl.setAttribute('aria-valuemin', String(LEFT.min));
+    leftHandleEl.setAttribute('aria-valuemax', String(effectiveLeftMax));
+    leftHandleEl.setAttribute('aria-valuenow', String(widths.left));
+
+    rightHandleEl.setAttribute('aria-valuemin', String(RIGHT.min));
+    rightHandleEl.setAttribute('aria-valuemax', String(effectiveRightMax));
+    rightHandleEl.setAttribute('aria-valuenow', String(widths.right));
+  }
+
+  let preferred = loadSavedWidths() || { left: LEFT.default, right: RIGHT.default };
+  let current = clampWidths(preferred.left, preferred.right);
+  applyWidths(current);
+
+  function commitWidths(nextLeft, nextRight, activeSide, persist = true) {
+    current = clampWidths(nextLeft, nextRight, activeSide);
+    preferred = { ...current };
+    applyWidths(current);
+    if (persist) {
+      saveWidths(current.left, current.right);
+    }
+  }
+
+  function bindHandle(handleEl, side) {
+    let dragging = false;
+    let pointerId = null;
+    let startX = 0;
+    let startWidth = 0;
+
+    handleEl.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      dragging = true;
+      pointerId = event.pointerId;
+      startX = event.clientX;
+      startWidth = side === 'left' ? current.left : current.right;
+      handleEl.setPointerCapture(event.pointerId);
+      handleEl.classList.add('is-dragging');
+      document.body.classList.add('is-resizing-panels');
+    });
+
+    handleEl.addEventListener('pointermove', (event) => {
+      if (!dragging || event.pointerId !== pointerId) return;
+      const delta = event.clientX - startX;
+      const candidate = side === 'left' ? startWidth + delta : startWidth - delta;
+      if (side === 'left') {
+        commitWidths(candidate, current.right, 'left', false);
+      } else {
+        commitWidths(current.left, candidate, 'right', false);
+      }
+    });
+
+    function finishDrag(event) {
+      if (!dragging || event.pointerId !== pointerId) return;
+      dragging = false;
+      pointerId = null;
+      handleEl.classList.remove('is-dragging');
+      document.body.classList.remove('is-resizing-panels');
+      if (handleEl.hasPointerCapture(event.pointerId)) {
+        handleEl.releasePointerCapture(event.pointerId);
+      }
+      saveWidths(current.left, current.right);
+    }
+
+    handleEl.addEventListener('pointerup', finishDrag);
+    handleEl.addEventListener('pointercancel', finishDrag);
+
+    handleEl.addEventListener('dblclick', () => {
+      if (side === 'left') {
+        commitWidths(LEFT.default, current.right, 'left', true);
+      } else {
+        commitWidths(current.left, RIGHT.default, 'right', true);
+      }
+    });
+
+    handleEl.addEventListener('keydown', (event) => {
+      const step = event.shiftKey ? KEY_STEP_SHIFT_PX : KEY_STEP_PX;
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        if (side === 'left') {
+          commitWidths(current.left - step, current.right, 'left', true);
+        } else {
+          commitWidths(current.left, current.right + step, 'right', true);
+        }
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        if (side === 'left') {
+          commitWidths(current.left + step, current.right, 'left', true);
+        } else {
+          commitWidths(current.left, current.right - step, 'right', true);
+        }
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        if (side === 'left') {
+          commitWidths(LEFT.default, current.right, 'left', true);
+        } else {
+          commitWidths(current.left, RIGHT.default, 'right', true);
+        }
+      }
+    });
+  }
+
+  bindHandle(leftHandleEl, 'left');
+  bindHandle(rightHandleEl, 'right');
+
+  window.addEventListener('resize', () => {
+    current = clampWidths(preferred.left, preferred.right);
+    applyWidths(current);
+  });
+}
+
 function chooseInitialGenerator(generators) {
   const closedBox = generators.find((g) => g.id === 'ClosedBox');
   if (closedBox) return closedBox.id;
@@ -600,6 +799,7 @@ function chooseInitialGenerator(generators) {
 }
 
 async function init() {
+  initPanelResizers(dom.workbench, dom.resizerLeft, dom.resizerRight);
   syncViewControls(store.getState());
   store.dispatch({ type: 'CATALOG_LOADING' });
 

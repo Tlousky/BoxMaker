@@ -340,7 +340,19 @@ export function createBox3DViewer({
   let pitch = DEFAULT_PITCH;
   let zoom = 1;
   let backdrop = Backdrop.DARK;
-  let model = { available: false, x: 100, y: 100, h: 100, thickness: 3, outside: false };
+  let model = {
+    available: false,
+    x: 100,
+    y: 100,
+    h: 100,
+    thickness: 3,
+    outside: false,
+    dividersX: 0,
+    dividersY: 0,
+    dividerHeightRatio: 1,
+    addLid: false,
+    lidType: '',
+  };
 
   let dragging = false;
   let pointerId = null;
@@ -410,10 +422,19 @@ export function createBox3DViewer({
     const outerD = model.outside ? model.y : model.y + 2 * t;
     const outerH = model.outside ? model.h : model.h + 2 * t;
 
-    const maxExtent = Math.hypot(outerW, outerD, outerH);
+    const dividersX = Math.max(0, Math.floor(model.dividersX || 0));
+    const dividersY = Math.max(0, Math.floor(model.dividersY || 0));
+    const dividerHeightRatio = Math.min(1, Math.max(0.2, Number(model.dividerHeightRatio) || 1));
+    const hasDividers = dividersX > 0 || dividersY > 0;
+    const addLid = Boolean(model.addLid);
+    const openTop = hasDividers || addLid;
+    const lidGap = addLid ? Math.max(t * 2.4, outerH * 0.16) : 0;
+    const lidThick = addLid ? Math.min(t, outerH * 0.12) : 0;
+
+    const maxExtent = Math.hypot(outerW, outerD, outerH + lidGap + lidThick);
     const baseScale = (Math.min(width, height) * 0.58 * zoom) / Math.max(maxExtent, 1);
     const cx = width * 0.5;
-    const cy = height * 0.52;
+    const cy = height * (addLid ? 0.55 : 0.52);
     const focal = maxExtent * 3.4;
 
     function project(p3) {
@@ -427,9 +448,202 @@ export function createBox3DViewer({
       };
     }
 
+    function tracePoly(pts) {
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i += 1) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.closePath();
+    }
+
     const hw = outerW / 2;
     const hh = outerH / 2;
     const hd = outerD / 2;
+    const innerW = Math.max(2, outerW - 2 * t);
+    const innerD = Math.max(2, outerD - 2 * t);
+    const ihw = innerW / 2;
+    const ihd = innerD / 2;
+    const topFacingCamera = rotatePoint([0, 1, 0], yaw, pitch)[2] > 0;
+
+    function drawDividers() {
+      const floorInset = Math.min(t, outerH * 0.2);
+      const y0 = -hh + floorInset;
+      const y1 = y0 + (hh - y0) * dividerHeightRatio;
+      const planes = [];
+      const xPositions = [];
+      const zPositions = [];
+
+      for (let i = 1; i <= dividersX; i += 1) {
+        const dx = -ihw + (innerW * i) / (dividersX + 1);
+        xPositions.push(dx);
+        const corners = [
+          [dx, y0, -ihd],
+          [dx, y0, ihd],
+          [dx, y1, ihd],
+          [dx, y1, -ihd],
+        ].map(project);
+        const avgZ = corners.reduce((sum, pt) => sum + pt.z, 0) / 4;
+        planes.push({ axis: 'x', pts: corners, avgZ });
+      }
+
+      for (let j = 1; j <= dividersY; j += 1) {
+        const dz = -ihd + (innerD * j) / (dividersY + 1);
+        zPositions.push(dz);
+        const corners = [
+          [-ihw, y0, dz],
+          [ihw, y0, dz],
+          [ihw, y1, dz],
+          [-ihw, y1, dz],
+        ].map(project);
+        const avgZ = corners.reduce((sum, pt) => sum + pt.z, 0) / 4;
+        planes.push({ axis: 'y', pts: corners, avgZ });
+      }
+
+      planes.sort((a, b) => a.avgZ - b.avgZ);
+
+      ctx.save();
+      for (const plane of planes) {
+        const isX = plane.axis === 'x';
+        tracePoly(plane.pts);
+        ctx.fillStyle = isX
+          ? (isDark ? 'rgba(56, 189, 248, 0.22)' : 'rgba(2, 132, 199, 0.17)')
+          : (isDark ? 'rgba(245, 158, 11, 0.20)' : 'rgba(180, 83, 9, 0.16)');
+        ctx.fill();
+
+        ctx.lineWidth = 0.85;
+        ctx.strokeStyle = isX
+          ? (isDark ? 'rgba(56, 189, 248, 0.45)' : 'rgba(2, 132, 199, 0.42)')
+          : (isDark ? 'rgba(251, 191, 36, 0.45)' : 'rgba(180, 83, 9, 0.42)');
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(plane.pts[3].x, plane.pts[3].y);
+        ctx.lineTo(plane.pts[2].x, plane.pts[2].y);
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = isX
+          ? (isDark ? '#38bdf8' : '#0284c7')
+          : (isDark ? '#fbbf24' : '#b45309');
+        ctx.stroke();
+      }
+
+      if (xPositions.length > 0 && zPositions.length > 0) {
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = isDark ? 'rgba(226, 232, 240, 0.48)' : 'rgba(15, 23, 42, 0.36)';
+        for (const dx of xPositions) {
+          for (const dz of zPositions) {
+            const pBot = project([dx, y0, dz]);
+            const pTop = project([dx, y1, dz]);
+            ctx.beginPath();
+            ctx.moveTo(pBot.x, pBot.y);
+            ctx.lineTo(pTop.x, pTop.y);
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawLid() {
+      const isInsetLid = typeof model.lidType === 'string' && model.lidType.toLowerCase().includes('inset');
+      const lhw = isInsetLid ? ihw : hw;
+      const lhd = isInsetLid ? ihd : hd;
+      const yBot = hh + lidGap;
+      const yTop = yBot + lidThick;
+
+      const lidVerts3 = [
+        [-lhw, yBot, -lhd],
+        [lhw, yBot, -lhd],
+        [lhw, yTop, -lhd],
+        [-lhw, yTop, -lhd],
+        [-lhw, yBot, lhd],
+        [lhw, yBot, lhd],
+        [lhw, yTop, lhd],
+        [-lhw, yTop, lhd],
+      ];
+      const lidProj = lidVerts3.map(project);
+
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = isDark ? 'rgba(245, 158, 11, 0.24)' : 'rgba(146, 64, 14, 0.22)';
+      const boxTopCorners = [
+        [-hw, hh, -hd],
+        [hw, hh, -hd],
+        [hw, hh, hd],
+        [-hw, hh, hd],
+      ].map(project);
+      const lidBotIdx = [
+        CORNER.BACK_BOTTOM_LEFT,
+        CORNER.BACK_BOTTOM_RIGHT,
+        CORNER.FRONT_BOTTOM_RIGHT,
+        CORNER.FRONT_BOTTOM_LEFT,
+      ];
+      for (let i = 0; i < 4; i += 1) {
+        const lidCorner = lidProj[lidBotIdx[i]];
+        ctx.beginPath();
+        ctx.moveTo(boxTopCorners[i].x, boxTopCorners[i].y);
+        ctx.lineTo(lidCorner.x, lidCorner.y);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      const lidFaces = [];
+      const lidVisibleEdges = new Set();
+      for (const face of BOX_FACES) {
+        const p0 = lidProj[face.idx[0]].r;
+        const p1 = lidProj[face.idx[1]].r;
+        const p2 = lidProj[face.idx[2]].r;
+        const normal = normalize3(cross3(sub3(p1, p0), sub3(p2, p0)));
+        if (normal[2] <= 0) continue;
+        const avgZ = face.idx.reduce((sum, idx) => sum + lidProj[idx].z, 0) / 4;
+        lidFaces.push({ ...face, avgZ });
+        for (let i = 0; i < 4; i += 1) {
+          const a = face.idx[i];
+          const b = face.idx[(i + 1) % 4];
+          lidVisibleEdges.add(a < b ? `${a}-${b}` : `${b}-${a}`);
+        }
+      }
+
+      lidFaces.sort((a, b) => a.avgZ - b.avgZ);
+      for (const face of lidFaces) {
+        const pts = face.idx.map((idx) => lidProj[idx]);
+        tracePoly(pts);
+        const isRim = face.id !== 'top' && face.id !== 'bottom';
+        ctx.fillStyle = isRim
+          ? (isDark ? 'rgba(245, 158, 11, 0.28)' : 'rgba(180, 83, 9, 0.24)')
+          : (isDark ? 'rgba(245, 158, 11, 0.14)' : 'rgba(217, 119, 6, 0.15)');
+        ctx.fill();
+      }
+
+      if (!isInsetLid) {
+        const innerLipPts = [
+          [-ihw, yBot, -ihd],
+          [ihw, yBot, -ihd],
+          [ihw, yBot, ihd],
+          [-ihw, yBot, ihd],
+        ].map(project);
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = isDark ? 'rgba(56, 189, 248, 0.45)' : 'rgba(2, 132, 199, 0.45)';
+        tracePoly(innerLipPts);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      ctx.lineWidth = 1.35;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = isDark ? 'rgba(251, 191, 36, 0.88)' : 'rgba(146, 64, 14, 0.85)';
+      for (const [a, b] of BOX_EDGES) {
+        const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+        if (!lidVisibleEdges.has(key)) continue;
+        ctx.beginPath();
+        ctx.moveTo(lidProj[a].x, lidProj[a].y);
+        ctx.lineTo(lidProj[b].x, lidProj[b].y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     const floorY = -hh - maxExtent * 0.04;
     const gridRadius = Math.max(outerW, outerD) * 0.95;
@@ -487,6 +701,7 @@ export function createBox3DViewer({
 
     const lightDir = normalize3([-0.42, 0.82, 0.55]);
     const visibleFaces = [];
+    const interiorFaces = [];
     const visibleEdgeKeys = new Set();
 
     for (const face of BOX_FACES) {
@@ -497,14 +712,23 @@ export function createBox3DViewer({
       const avgZ = face.idx.reduce((sum, idx) => sum + projected[idx].z, 0) / 4;
       const isFrontFacing = normal[2] > 0;
       if (isFrontFacing) {
-        const shade = Math.max(0.25, Math.min(1, 0.48 + 0.52 * dot3(normal, lightDir)));
-        visibleFaces.push({ ...face, avgZ, shade });
         for (let i = 0; i < 4; i += 1) {
           const a = face.idx[i];
           const b = face.idx[(i + 1) % 4];
           visibleEdgeKeys.add(a < b ? `${a}-${b}` : `${b}-${a}`);
         }
+        if (openTop && face.id === 'top') continue;
+        const shade = Math.max(0.25, Math.min(1, 0.48 + 0.52 * dot3(normal, lightDir)));
+        visibleFaces.push({ ...face, avgZ, shade });
+      } else if (openTop && face.id !== 'top') {
+        const innerNormal = [-normal[0], -normal[1], -normal[2]];
+        const shade = Math.max(0.2, Math.min(0.85, 0.35 + 0.45 * dot3(innerNormal, lightDir)));
+        interiorFaces.push({ ...face, avgZ, shade });
       }
+    }
+
+    if (addLid && !topFacingCamera) {
+      drawLid();
     }
 
     ctx.save();
@@ -521,28 +745,48 @@ export function createBox3DViewer({
     }
     ctx.restore();
 
+    if (openTop && interiorFaces.length > 0) {
+      interiorFaces.sort((a, b) => a.avgZ - b.avgZ);
+      for (const face of interiorFaces) {
+        const pts = face.idx.map((i) => projected[i]);
+        tracePoly(pts);
+        if (isDark) {
+          const l = Math.round(9 + face.shade * 12);
+          ctx.fillStyle = `rgba(${Math.round(l * 0.9)}, ${Math.round(l * 1.15)}, ${Math.round(l * 1.5)}, 0.88)`;
+        } else {
+          const r = Math.round(154 + face.shade * 42);
+          const g = Math.round(118 + face.shade * 40);
+          const b = Math.round(78 + face.shade * 36);
+          ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+        }
+        ctx.fill();
+      }
+    }
+
+    if (hasDividers) {
+      drawDividers();
+    }
+
     visibleFaces.sort((a, b) => a.avgZ - b.avgZ);
+    const frontWallAlpha = hasDividers ? (isDark ? 0.78 : 0.82) : (isDark ? 0.92 : 1);
 
     for (const face of visibleFaces) {
       const pts = face.idx.map((i) => projected[i]);
-      ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i += 1) {
-        ctx.lineTo(pts[i].x, pts[i].y);
-      }
-      ctx.closePath();
+      tracePoly(pts);
 
       if (isDark) {
         const l = Math.round(14 + face.shade * 16);
         const r = Math.round(l * 0.92);
         const g = Math.round(l * 1.18);
         const b = Math.round(l * 1.55);
-        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.92)`;
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${frontWallAlpha})`;
       } else {
         const r = Math.round(182 + face.shade * 52);
         const g = Math.round(144 + face.shade * 52);
         const b = Math.round(98 + face.shade * 48);
-        ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+        ctx.fillStyle = frontWallAlpha < 1
+          ? `rgba(${r}, ${g}, ${b}, ${frontWallAlpha})`
+          : `rgb(${r}, ${g}, ${b})`;
       }
       ctx.fill();
 
@@ -617,7 +861,7 @@ export function createBox3DViewer({
     ctx.lineWidth = 1.5;
     ctx.lineJoin = 'round';
     ctx.strokeStyle = isDark ? '#f59e0b' : '#573619';
-    for (const [a, b] of allEdges) {
+    for (const [a, b] of BOX_EDGES) {
       const key = a < b ? `${a}-${b}` : `${b}-${a}`;
       if (!visibleEdgeKeys.has(key)) continue;
       ctx.beginPath();
@@ -626,6 +870,10 @@ export function createBox3DViewer({
       ctx.stroke();
     }
     ctx.restore();
+
+    if (addLid && topFacingCamera) {
+      drawLid();
+    }
 
     const offsetDist = Math.max(12, maxExtent * 0.14);
     const callouts = [
@@ -696,8 +944,17 @@ export function createBox3DViewer({
     ctx.fillStyle = isDark ? 'rgba(148, 163, 184, 0.78)' : 'rgba(51, 65, 85, 0.78)';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
-    const specText = `t ${formatMm(t)}mm · ${model.outside ? 'outer' : 'inner'} dims`;
-    ctx.fillText(specText, width - 14, height - 62);
+    const specParts = [`t ${formatMm(t)}mm`];
+    if (hasDividers) {
+      specParts.push(`${dividersX + 1}×${dividersY + 1} cells`);
+    } else {
+      specParts.push(model.outside ? 'outer dims' : 'inner dims');
+    }
+    if (addLid) {
+      const lidLabel = model.lidType ? `${model.lidType.replace(/_/g, ' ')} lid` : 'lid';
+      specParts.push(lidLabel);
+    }
+    ctx.fillText(specParts.join(' · '), width - 14, height - 62);
     ctx.restore();
 
     ctx.restore();
