@@ -13,9 +13,11 @@ import xml.etree.ElementTree as ET
 
 import boxes
 import boxes.generators
+from boxes.generators.traylayout import TrayLayout, TrayLayoutFile
 from boxes.robot import RobotArg
 from boxes.servos import ServoArg
 
+from boxmaker.custom_boxes import DividerBox
 from boxmaker.models import (
     ChoiceOption,
     FieldKind,
@@ -31,6 +33,8 @@ from boxmaker.models import (
 )
 
 SKIPPED_DESTS = frozenset({"help", "output", "format"})
+_CUSTOM_GROUPS: tuple[tuple[str, str], ...] = (("Custom", "Custom Boxes"),)
+_CUSTOM_GENERATORS: tuple[type[boxes.Boxes], ...] = (DividerBox,)
 _INFO_LINK_RE = re.compile(r"\s*\[🛈\]\([^)]*\)")
 _WS_RE = re.compile(r"\s+")
 _CAMEL_SPLIT_RE = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[a-zA-Z])(?=[0-9])")
@@ -70,6 +74,7 @@ class _GeneratorEntry:
     summary: GeneratorSummary
     schema: GeneratorSchema
     fields_by_name: Mapping[str, ParameterField]
+    blank_fallbacks: Mapping[str, str] = MappingProxyType({})
 
 
 @dataclass(frozen=True)
@@ -132,11 +137,18 @@ _CLASSIFIERS: tuple[tuple[Callable[[argparse.Action], bool], Callable[[argparse.
 )
 
 
-def _classify_action(act: argparse.Action) -> _ClassifiedField:
+def _classify_action(
+    act: argparse.Action,
+    default_override: ParamValue | None = None,
+) -> _ClassifiedField:
     for predicate, handler in _CLASSIFIERS:
         if predicate(act):
             return handler(act)
-    return _ClassifiedField(kind="string", default="" if act.default is None else str(act.default))
+    default = "" if act.default is None else str(act.default)
+    if default_override is not None:
+        default = str(default_override)
+    kind: FieldKind = "textarea" if "\n" in default else "string"
+    return _ClassifiedField(kind=kind, default=default)
 
 
 def _is_skipped_action(act: argparse.Action) -> bool:
@@ -153,7 +165,7 @@ def _action_param_name(act: argparse.Action) -> str:
 def _clean_help(raw: str | None) -> str:
     if not raw:
         return ""
-    cleaned = _INFO_LINK_RE.sub("", raw)
+    cleaned = _INFO_LINK_RE.sub("", raw).replace("**", "")
     return _WS_RE.sub(" ", cleaned).strip()
 
 
@@ -199,15 +211,26 @@ def _extract_descriptions(cls: type[boxes.Boxes], box: boxes.Boxes) -> tuple[str
     return short_desc, long_desc
 
 
+def _build_default_tray_layout() -> str:
+    template = TrayLayout()
+    template.parseArgs(["--format=svg"])
+    layout_file = TrayLayoutFile()
+    layout_file.fillDefault(list(template.sx), list(template.sy))
+    return str(layout_file)
+
+
 def _extract_entry(
     cls: type[boxes.Boxes],
     group_titles: Mapping[str, str],
+    default_overrides: Mapping[str, ParamValue] = MappingProxyType({}),
+    blank_fallbacks: Mapping[str, str] = MappingProxyType({}),
 ) -> _GeneratorEntry:
     box = cls()
     gen_id = cls.__name__
     group_id = getattr(box, "ui_group", "Misc") or "Misc"
     group_title = group_titles.get(group_id, group_id)
     short_desc, long_desc = _extract_descriptions(cls, box)
+    hidden_params: frozenset[str] = frozenset(getattr(cls, "hidden_params", ()))
 
     param_groups: list[ParameterGroup] = []
     fields_by_name: dict[str, ParameterField] = {}
@@ -219,9 +242,9 @@ def _extract_entry(
             if _is_skipped_action(act):
                 continue
             name = _action_param_name(act)
-            if name in fields_by_name:
+            if name in hidden_params or name in fields_by_name:
                 continue
-            classified = _classify_action(act)
+            classified = _classify_action(act, default_overrides.get(name))
             help_text = _clean_help(act.help)
             field = ParameterField(
                 name=name,
@@ -244,7 +267,9 @@ def _extract_entry(
                 )
             )
 
-    has_dimensions = {"x", "y", "h"}.issubset(fields_by_name)
+    has_dimensions = {"x", "y", "h"}.issubset(fields_by_name) and all(
+        fields_by_name[k].kind in ("float", "int") for k in ("x", "y", "h")
+    )
     summary = GeneratorSummary(
         id=gen_id,
         name=_humanize_generator_name(gen_id),
@@ -263,28 +288,56 @@ def _extract_entry(
         summary=summary,
         schema=schema,
         fields_by_name=MappingProxyType(fields_by_name),
+        blank_fallbacks=MappingProxyType(dict(blank_fallbacks)),
     )
 
 
 @lru_cache(maxsize=1)
 def _get_registry() -> _Registry:
+    boxes.Boxes.UI = "web"
     group_titles: dict[str, str] = {g.name: g.title for g in boxes.generators.ui_groups}
+    for custom_id, custom_title in _CUSTOM_GROUPS:
+        group_titles[custom_id] = custom_title
+
     raw_generators = boxes.generators.getAllBoxGenerators()
     # Deduplicate classes re-imported across generator modules by cls.__name__.
     unique_classes: dict[str, type[boxes.Boxes]] = {
-        cls.__name__: cls for cls in raw_generators.values()
+        cls.__name__: cls
+        for cls in raw_generators.values()
+        if getattr(cls, "webinterface", True)
+    }
+    for custom_cls in _CUSTOM_GENERATORS:
+        unique_classes[custom_cls.__name__] = custom_cls
+
+    starter_tray_layout = _build_default_tray_layout()
+    per_generator_fallbacks: Mapping[str, Mapping[str, str]] = {
+        "TrayLayout": {"layout": starter_tray_layout},
     }
 
     entries: dict[str, _GeneratorEntry] = {}
     group_counts: dict[str, int] = {}
     for gen_id in sorted(unique_classes):
-        entry = _extract_entry(unique_classes[gen_id], group_titles)
+        fallbacks = per_generator_fallbacks.get(gen_id, {})
+        entry = _extract_entry(
+            unique_classes[gen_id],
+            group_titles,
+            default_overrides=fallbacks,
+            blank_fallbacks=fallbacks,
+        )
         entries[gen_id] = entry
         group_counts[entry.summary.group] = group_counts.get(entry.summary.group, 0) + 1
 
     ordered_groups: list[GroupInfo] = []
     seen_groups: set[str] = set()
+    for custom_id, custom_title in _CUSTOM_GROUPS:
+        count = group_counts.get(custom_id, 0)
+        if count > 0:
+            ordered_groups.append(GroupInfo(id=custom_id, title=custom_title, count=count))
+            seen_groups.add(custom_id)
+
     for ui_group in boxes.generators.ui_groups:
+        if ui_group.name in seen_groups:
+            continue
         count = group_counts.get(ui_group.name, 0)
         if count > 0:
             ordered_groups.append(GroupInfo(id=ui_group.name, title=ui_group.title, count=count))
@@ -435,6 +488,18 @@ def _build_suggested_filename(generator_id: str, entry: _GeneratorEntry, box: bo
     return f"{slug}.svg"
 
 
+def _apply_blank_fallbacks(
+    entry: _GeneratorEntry,
+    params: Mapping[str, ParamValue],
+) -> dict[str, ParamValue]:
+    effective = dict(params)
+    for key, fallback in entry.blank_fallbacks.items():
+        current = effective.get(key)
+        if current is None or (isinstance(current, str) and not current.strip()):
+            effective[key] = fallback
+    return effective
+
+
 def render_svg(
     generator_id: str,
     params: Mapping[str, ParamValue] | None = None,
@@ -443,7 +508,9 @@ def render_svg(
     if entry is None:
         raise GeneratorNotFoundError(f"Unknown generator: {generator_id}")
 
-    cli_args = _build_cli_args(generator_id, entry, params or {})
+    effective_params = _apply_blank_fallbacks(entry, params or {})
+    cli_args = _build_cli_args(generator_id, entry, effective_params)
+    boxes.Boxes.UI = "web"
     box = entry.cls()
 
     started = time.perf_counter()
@@ -457,11 +524,24 @@ def render_svg(
     except SystemExit as exc:
         detail = stderr_buf.getvalue().strip() or f"Invalid arguments for {generator_id}"
         raise InvalidParameterError(detail) from exc
+
+    validator = getattr(box, "validate_params", None)
+    if callable(validator):
+        try:
+            validator()
+        except ValueError as exc:
+            raise InvalidParameterError(str(exc)) from exc
+
     # Snapshot filename before render(), since some generators mutate self.x/y/h in-place.
     suggested_filename = _build_suggested_filename(generator_id, entry, box)
 
     try:
         box.open()
+        if callable(validator):
+            try:
+                validator()
+            except ValueError as exc:
+                raise InvalidParameterError(str(exc)) from exc
         box.render()
         data = box.close()
     except InvalidParameterError:

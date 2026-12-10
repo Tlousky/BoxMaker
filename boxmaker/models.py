@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-FieldKind = Literal["float", "int", "bool", "choice", "string"]
+FieldKind = Literal["float", "int", "bool", "choice", "string", "textarea"]
 ParamValue = float | int | bool | str
 
 
