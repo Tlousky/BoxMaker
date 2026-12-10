@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "boxmaker"
+version = "0.1.0"
+description = "Typed Python API and web backend wrapping boxes.py laser-cut generators"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "boxes @ git+https://github.com/florianfesti/boxes.git",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "httpx",
+]
+
+[project.scripts]
+boxmaker = "boxmaker.server:main"
+
+[tool.setuptools.packages.find]
+include = ["boxmaker*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
