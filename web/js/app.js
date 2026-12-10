@@ -1,4 +1,4 @@
-import { fetchGenerators, fetchGeneratorSchema, renderGenerator } from './api.js';
+import { fetchGenerators, fetchGeneratorSchema, onBackendEvent, renderGenerator } from './api.js';
 import { createControlsView } from './controls.js';
 import { exportSvgFile } from './export.js';
 import {
@@ -23,6 +23,7 @@ const dom = {
   breadcrumbName: document.getElementById('breadcrumb-name'),
   breadcrumbSheet: document.getElementById('breadcrumb-sheet'),
   viewModeControl: document.getElementById('view-mode-control'),
+  backendBadge: document.getElementById('backend-badge'),
   exportBtn: document.getElementById('export-svg-btn'),
   exportKbd: document.querySelector('#export-svg-btn .kbd-hint'),
 
@@ -87,6 +88,7 @@ let renderAbort = null;
 let renderTimer = null;
 let toastTimer = null;
 let toastCounter = 0;
+let catalogLoadingMessage = 'Loading generator library…';
 
 if (dom.exportKbd && !/Mac|iPhone|iPad/i.test(navigator.platform || '')) {
   dom.exportKbd.textContent = 'Ctrl+S';
@@ -312,7 +314,11 @@ function renderCategoryPills(state) {
 
 function renderGeneratorList(state) {
   if (state.catalogStatus === Status.LOADING) {
-    dom.generatorList.innerHTML = '<div class="rail-status">Loading generator library…</div>';
+    dom.generatorList.textContent = '';
+    const statusEl = document.createElement('div');
+    statusEl.className = 'rail-status';
+    statusEl.textContent = catalogLoadingMessage;
+    dom.generatorList.appendChild(statusEl);
     return;
   }
   if (state.catalogStatus === Status.ERROR) {
@@ -414,7 +420,10 @@ function updateHudAndHeader(state) {
     dom.hudMaterialSep.hidden = true;
   }
 
-  dom.hudSpinner.hidden = state.renderStatus !== Status.LOADING && state.schemaStatus !== Status.LOADING;
+  dom.hudSpinner.hidden =
+    state.catalogStatus !== Status.LOADING &&
+    state.renderStatus !== Status.LOADING &&
+    state.schemaStatus !== Status.LOADING;
 
   const canExport = Boolean(state.renderResult && state.renderResult.svg) && state.exportStatus !== ExportStatus.SAVING;
   dom.exportBtn.disabled = !canExport;
@@ -845,10 +854,44 @@ function initCategoryScroll(pillsEl, leftBtn, rightBtn) {
   return updateButtons;
 }
 
+function updateBootProgress(message) {
+  catalogLoadingMessage = message;
+  const state = store.getState();
+  if (state.catalogStatus === Status.LOADING) {
+    const statusEl = dom.generatorList.querySelector('.rail-status');
+    if (statusEl) {
+      statusEl.textContent = message;
+    } else {
+      renderGeneratorList(state);
+    }
+  }
+  if (state.schemaStatus === Status.IDLE) {
+    controlsView.setLoading(message);
+  }
+}
+
 async function init() {
   initPanelResizers(dom.workbench, dom.resizerLeft, dom.resizerRight);
   syncCategoryScroll = initCategoryScroll(dom.categoryPills, dom.catScrollLeft, dom.catScrollRight);
   syncViewControls(store.getState());
+
+  onBackendEvent((event) => {
+    if (!event) return;
+    if (event.mode === 'pyodide') {
+      if (event.stage === 'ready') {
+        if (dom.backendBadge) {
+          dom.backendBadge.textContent = 'WASM';
+          dom.backendBadge.title = 'Client-side boxes.py running in WebAssembly (Pyodide)';
+          dom.backendBadge.hidden = false;
+        }
+      } else if (event.message) {
+        updateBootProgress(event.message);
+      }
+    } else if (event.mode === 'http' && dom.backendBadge) {
+      dom.backendBadge.hidden = true;
+    }
+  });
+
   store.dispatch({ type: 'CATALOG_LOADING' });
 
   try {
@@ -870,7 +913,7 @@ async function init() {
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unable to reach BoxMaker API.';
     store.dispatch({ type: 'CATALOG_ERROR', error: message });
-    controlsView.setLoading('API unavailable.');
+    controlsView.setLoading(message);
     showToast(message, 'error', 5000);
   }
 }

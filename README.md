@@ -1,8 +1,8 @@
 # BoxMaker
 
-BoxMaker is a local web application that wraps `boxes.py` to configure laser-cut box designs, display 3D box previews and 2D laser-cut SVG layouts, and export SVG files through the operating system Save dialog.
+BoxMaker is a web application that wraps `boxes.py` to configure laser-cut box designs, display 3D box previews and 2D laser-cut SVG layouts, and export SVG files through the operating system Save dialog.
 
-It runs as one Python FastAPI process on `http://127.0.0.1:8000` with zero frontend build tools. The catalog exposes 184 templates: 183 web-enabled upstream `boxes.py` generators and one custom `DividerBox` generator.
+Use the hosted static build at https://tlousky.github.io/BoxMaker/ (runs `boxes.py` client-side in WebAssembly via Pyodide) or run one local Python FastAPI process on `http://127.0.0.1:8000` with zero frontend build tools. The catalog exposes 184 templates: 183 web-enabled upstream `boxes.py` generators and one custom `DividerBox` generator.
 
 ## Features
 
@@ -97,7 +97,10 @@ Run Uvicorn directly if port `8000` is already in use.
 | `web/index.html` | Single-page 3-column workbench markup with resizable panel separators and zero inline scripts. |
 | `web/styles.css` | Precision CAD theme, responsive panel resizer styles, and display-only Dark Blueprint SVG stroke styling. |
 | `web/js/state.js` | Reducer-driven state store, explicit status enums, material presets, and pure selectors. |
-| `web/js/api.js` | Fetch wrapper with response validation, `{ detail }` error parsing, and `AbortSignal` support. |
+| `web/js/api.js` | Dual-mode transport boundary that uses local FastAPI when `./api/health` responds and falls back to the Pyodide Web Worker on static hosts (supports `?backend=pyodide` or `?backend=http`). |
+| `web/js/pyodide-worker.js` | Classic Web Worker that boots Pyodide `v0.27.5`, unpacks the bundled pure-Python wheels in parallel, and executes `boxmaker.engine` in-browser. |
+| `scripts/build_pages.py` | Deterministic static GitHub Pages builder that copies `web/` and bundles the 9 pure-Python wheels plus `wheels/manifest.json` into `dist/`. |
+| `.github/workflows/deploy-pages.yml` | GitHub Actions workflow that runs `scripts/build_pages.py` and deploys `dist/` to GitHub Pages on every push to `main`. |
 | `web/js/controls.js` | Dynamic accordion form renderer supporting `float`, `int`, `bool`, `choice`, `string`, and `textarea` fields. |
 | `web/js/viewer.js` | Interactive 2D SVG pan-and-zoom viewer and zero-dependency Canvas 3D box, divider, and lid viewer. |
 | `web/js/export.js` | Native Save File Picker (`showSaveFilePicker`) exporter with `AbortError` handling and Blob download fallback. |
@@ -164,16 +167,32 @@ Verifies every registered template for schema soundness, `{}` and default SVG re
 .\.venv\Scripts\pytest -q
 ```
 
-### Frontend ES module syntax check
+### Static GitHub Pages build
+
+Build the self-contained static bundle (including all 9 pure-Python wheels in `dist/wheels/`):
 
 ```bash
 # macOS and Linux
-for f in web/js/*.js; do node --input-type=module --check < "$f"; done
+.venv/bin/python scripts/build_pages.py --out dist
 ```
 
 ```powershell
 # Windows PowerShell
-Get-ChildItem web\js\*.js | ForEach-Object { Get-Content $_.FullName -Raw | node --input-type=module --check }
+.\.venv\Scripts\python scripts/build_pages.py --out dist
+```
+
+### Frontend ES module syntax check
+
+```bash
+# macOS and Linux
+node --check web/js/pyodide-worker.js
+for f in web/js/api.js web/js/app.js web/js/controls.js web/js/export.js web/js/state.js web/js/viewer.js; do node --input-type=module --check < "$f"; done
+```
+
+```powershell
+# Windows PowerShell
+node --check web\js\pyodide-worker.js
+@("api.js","app.js","controls.js","export.js","state.js","viewer.js") | ForEach-Object { Get-Content "web\js\$_" -Raw | node --input-type=module --check }
 ```
 
 ### Live API smoke check
