@@ -40,8 +40,11 @@ def test_catalog_lists_generators_and_groups(client: TestClient) -> None:
     assert len(generators) > 150
 
     ids = {g["id"] for g in generators}
-    assert {"ClosedBox", "UniversalBox", "TrayLayout"}.issubset(ids)
+    assert {"DividerBox", "ClosedBox", "UniversalBox", "TrayLayout"}.issubset(ids)
+    assert {"Edges", "TrayLayoutFile", "JigsawPuzzle", "Lamp"}.isdisjoint(ids)
 
+    assert groups[0]["id"] == "Custom"
+    assert groups[0]["title"] == "Custom Boxes"
     assert sum(g["count"] for g in groups) == len(generators)
     group_ids = {g["id"] for g in groups}
     assert all(g["group"] in group_ids for g in generators)
@@ -66,6 +69,8 @@ def test_all_generator_schemas_extract_cleanly() -> None:
                     assert isinstance(field.default, int) and not isinstance(field.default, bool)
                 elif field.kind == "choice":
                     assert field.choices
+                    assert isinstance(field.default, str)
+                elif field.kind in ("string", "textarea"):
                     assert isinstance(field.default, str)
 
 
@@ -209,13 +214,22 @@ def test_unknown_generator_returns_404(client: TestClient) -> None:
         render_svg("ClosedBox", {"unknown_param": 1})
 
 
-def test_render_failure_returns_422(client: TestClient) -> None:
-    response = client.post("/api/generators/TrayLayout/render", json={"params": {}})
-    assert response.status_code == 422
-    assert "detail" in response.json()
+def test_tray_layout_renders_with_defaults_and_malformed_returns_422(client: TestClient) -> None:
+    ok_resp = client.post("/api/generators/TrayLayout/render", json={"params": {}})
+    assert ok_resp.status_code == 200
+    ok_body = ok_resp.json()
+    assert "<svg" in ok_body["svg"]
+    assert ok_body["metrics"]["path_count"] > 0
+
+    bad_resp = client.post(
+        "/api/generators/TrayLayout/render",
+        json={"params": {"layout": "not a valid tray"}},
+    )
+    assert bad_resp.status_code == 422
+    assert "detail" in bad_resp.json()
 
     with pytest.raises(RenderError):
-        render_svg("TrayLayout", {})
+        render_svg("TrayLayout", {"layout": "not a valid tray"})
 
 
 def test_static_web_dir_mounts_when_present(tmp_path: Path) -> None:
