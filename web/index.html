@@ -100,7 +100,19 @@
             >
             <kbd class="search-kbd" aria-hidden="true">/</kbd>
           </div>
-          <div class="category-pills" id="category-pills" role="tablist" aria-label="Generator categories"></div>
+          <div class="category-bar" id="category-bar">
+            <button type="button" class="cat-scroll-btn" id="cat-scroll-left" aria-label="Scroll categories left" title="Scroll categories left" hidden>
+              <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                <path d="M7.5 2.5L4 6L7.5 9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <div class="category-pills" id="category-pills" role="tablist" aria-label="Generator categories"></div>
+            <button type="button" class="cat-scroll-btn" id="cat-scroll-right" aria-label="Scroll categories right" title="Scroll categories right" hidden>
+              <svg viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                <path d="M4.5 2.5L8 6L4.5 9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
         </div>
 
         <div class="generator-list" id="generator-list" role="listbox" aria-label="Available generators">

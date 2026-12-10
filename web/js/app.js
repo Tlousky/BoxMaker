@@ -29,6 +29,8 @@ const dom = {
   generatorCount: document.getElementById('generator-count'),
   generatorSearch: document.getElementById('generator-search'),
   categoryPills: document.getElementById('category-pills'),
+  catScrollLeft: document.getElementById('cat-scroll-left'),
+  catScrollRight: document.getElementById('cat-scroll-right'),
   generatorList: document.getElementById('generator-list'),
 
   stage: document.getElementById('stage'),
@@ -269,7 +271,10 @@ async function handleExportSvg() {
   }
 }
 
+let syncCategoryScroll = () => {};
+
 function renderCategoryPills(state) {
+  const prevScrollLeft = dom.categoryPills.scrollLeft;
   dom.categoryPills.textContent = '';
   const fragment = document.createDocumentFragment();
 
@@ -297,6 +302,12 @@ function renderCategoryPills(state) {
   }
 
   dom.categoryPills.appendChild(fragment);
+  dom.categoryPills.scrollLeft = prevScrollLeft;
+  const activePill = dom.categoryPills.querySelector('.cat-pill.is-active');
+  if (activePill) {
+    activePill.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  syncCategoryScroll();
 }
 
 function renderGeneratorList(state) {
@@ -798,8 +809,45 @@ function chooseInitialGenerator(generators) {
   return generators[0]?.id || null;
 }
 
+function initCategoryScroll(pillsEl, leftBtn, rightBtn) {
+  if (!pillsEl || !leftBtn || !rightBtn) return () => {};
+
+  function updateButtons() {
+    const maxScroll = Math.max(0, pillsEl.scrollWidth - pillsEl.clientWidth);
+    leftBtn.hidden = pillsEl.scrollLeft <= 1;
+    rightBtn.hidden = maxScroll - pillsEl.scrollLeft <= 1;
+  }
+
+  function stepScroll(direction) {
+    const step = Math.max(120, Math.round(pillsEl.clientWidth * 0.72));
+    pillsEl.scrollBy({ left: direction * step, behavior: 'smooth' });
+  }
+
+  leftBtn.addEventListener('click', () => stepScroll(-1));
+  rightBtn.addEventListener('click', () => stepScroll(1));
+
+  pillsEl.addEventListener(
+    'wheel',
+    (event) => {
+      if (pillsEl.scrollWidth <= pillsEl.clientWidth) return;
+      if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+        event.preventDefault();
+        pillsEl.scrollLeft += event.deltaY;
+      }
+    },
+    { passive: false }
+  );
+
+  pillsEl.addEventListener('scroll', updateButtons, { passive: true });
+  const observer = new ResizeObserver(updateButtons);
+  observer.observe(pillsEl);
+  updateButtons();
+  return updateButtons;
+}
+
 async function init() {
   initPanelResizers(dom.workbench, dom.resizerLeft, dom.resizerRight);
+  syncCategoryScroll = initCategoryScroll(dom.categoryPills, dom.catScrollLeft, dom.catScrollRight);
   syncViewControls(store.getState());
   store.dispatch({ type: 'CATALOG_LOADING' });
 
