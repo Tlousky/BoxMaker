@@ -975,7 +975,7 @@ export function createBox3DViewer({
     const dy = event.clientY - lastY;
     lastX = event.clientX;
     lastY = event.clientY;
-    yaw += dx * 0.009;
+    yaw -= dx * 0.009;
     pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitch + dy * 0.008));
     render();
   });
